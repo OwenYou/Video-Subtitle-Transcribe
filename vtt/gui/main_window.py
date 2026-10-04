@@ -2,9 +2,10 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QThread, Qt, Signal
+from PySide6.QtCore import QThread, QTimer, Qt, Signal
+from PySide6.QtGui import QCursor
 from PySide6.QtWidgets import (QFileDialog, QHBoxLayout, QLabel, QMainWindow, QMessageBox, QPushButton,
-                               QScrollArea, QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget)
+                               QLineEdit, QScrollArea, QStyledItemDelegate, QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget)
 
 from .. import asr, audio, cache, export, glossary, segment, translate
 from ..config import Settings, load_keys
@@ -12,6 +13,44 @@ from ..llm import LLM
 from ..models import Word, sentences_from_breaks, speaker_text
 from .sentence_view import SentenceView
 from .settings_dialog import SettingsDialog
+
+
+class KeepTextDelegate(QStyledItemDelegate):
+    """Open the cell editor with the caret at the end of the existing text (no select-all, so typing appends)."""
+
+    def createEditor(self, parent, option, index):
+        editor = super().createEditor(parent, option, index)
+        if isinstance(editor, QLineEdit):
+            # opaque background, otherwise the cell's own text shows through underneath (ghosting)
+            editor.setAutoFillBackground(True)
+            editor.setStyleSheet("QLineEdit { background: palette(base); }")
+        return editor
+
+    def setEditorData(self, editor, index):
+        super().setEditorData(editor, index)
+        if isinstance(editor, QLineEdit):
+            # The view selects all text right after opening the editor, so place the caret afterwards,
+            # at the character under the mouse (end of text when not opened by a click).
+            QTimer.singleShot(0, lambda: self._place_caret(editor))
+
+    @staticmethod
+    def _place_caret(editor: QLineEdit) -> None:
+        try:
+            pos = editor.mapFromGlobal(QCursor.pos())
+            if editor.rect().contains(pos):
+                editor.setCursorPosition(editor.cursorPositionAt(pos))
+            else:
+                editor.setCursorPosition(len(editor.text()))
+            editor.deselect()
+        except RuntimeError:  # editor already closed
+            pass
+
+
+def _edit_in_place(table: QTableWidget) -> None:
+    table.setItemDelegate(KeepTextDelegate(table))
+    # a single click opens the editor; plain key presses on a non-editing cell do not replace the content
+    table.setEditTriggers(QTableWidget.CurrentChanged | QTableWidget.SelectedClicked
+                          | QTableWidget.DoubleClicked | QTableWidget.EditKeyPressed)
 
 
 class Worker(QThread):
@@ -85,6 +124,7 @@ class MainWindow(QMainWindow):
         self.gl_table.horizontalHeader().setStretchLastSection(True)
         self.gl_table.setColumnWidth(0, 300)
         self.gl_table.setColumnWidth(1, 300)
+        _edit_in_place(self.gl_table)
         gv.addWidget(self.gl_table)
         gv.addWidget(QLabel("非空的“原文”列会作为 keyword biasing 提交给 ASR。编辑术语后再次点击“1”会用新术语重新转写"
                             "(新参数 = 新缓存,旧结果不丢);重新转写会重置断句和译文。"))
@@ -108,6 +148,7 @@ class MainWindow(QMainWindow):
         self.tr_table.horizontalHeader().setStretchLastSection(True)
         self.tr_table.setColumnWidth(1, 150)
         self.tr_table.setColumnWidth(2, 420)
+        _edit_in_place(self.tr_table)
         self.tr_table.itemChanged.connect(self.on_tr_edited)
         tabs.addTab(self.tr_table, "译文")
 
