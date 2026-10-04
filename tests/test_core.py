@@ -40,3 +40,16 @@ def test_parse_words_skips_audio_events():
                    {"word": "there", "start": 2, "end": 3}]}
     ws = parse_words(r)
     assert [w.text for w in ws] == ["Hi", "there"] and [w.id for w in ws] == [0, 1]
+
+
+def test_prompts_render_and_keep_json_braces():
+    from vtt import prompts
+    s = prompts.get("translate", "system", target="简体中文")
+    assert "翻译成简体中文" in s and '{"translations"' in s and "{target}" not in s
+    u = prompts.get("translate", "user", glossary="G", full="F", previous="P", sentences="S")
+    assert all(x in u for x in ("G", "F", "P", "S")) and "{" not in u
+    g = prompts.get("glossary", "user", target="zh", text="{target}")  # values are not re-substituted
+    assert "{target}" in g
+    assert '{"terms"' in prompts.get("glossary", "system")
+    assert '{"sentences"' in prompts.get("segment", "system")
+    assert "{existing}" not in prompts.get("glossary", "user_existing", existing="E")

@@ -42,6 +42,11 @@ uv run python main.py
 - “ASR 额外请求参数”是合并进请求体的 JSON。OpenRouter 对该模型的顶层 `diarize`/`keyterms` 会返回 400,
   所以说话人分离、术语偏置、`transcribeStyle` 均通过 `provider.options.azure` 透传。
 
+### 提示词
+
+所有发给 LLM 的提示词集中在根目录的 `prompts.toml`,直接编辑保存即可,下次点击对应按钮时生效。
+文件内注释列出了每条可用的 `{占位符}`。LLM 缓存按完整提示词计算,改动后相关请求会自动重新调用。
+
 ### 操作顺序
 
 选择视频 → 1 提取音频并转写 → 2 提取术语(编辑后可保存)→ 再点 1 用术语重新转写(可选,重置断句和译文)
@@ -51,7 +56,9 @@ uv run python main.py
 
 ```
 main.py                  GUI 入口
+prompts.toml             全部 LLM 提示词
 vtt/config.py            设置与密钥
+vtt/prompts.py           提示词加载
 vtt/audio.py             ffmpeg 提取音频
 vtt/asr.py               OpenRouter ASR 请求与解析
 vtt/glossary.py          术语表提取与存取

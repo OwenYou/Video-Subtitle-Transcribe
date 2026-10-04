@@ -1,18 +1,11 @@
 """LLM sentence splitting. The LLM only returns word ids; text/timestamps are rebuilt from them."""
 from __future__ import annotations
 
+from . import prompts
 from .llm import LLM
 from .models import Word
 
 CHUNK = 500  # words per request
-
-SYSTEM = """你是字幕断句助手。输入是带编号的单词序列,形如 [12]word,说话人切换处会出现 <说话人N> 标记。
-请把序列切分成适合做视频字幕的句子。要求:
-- 每句尽量在语义/语法完整处结束,通常 6~20 个词(CJK 文本约 12~30 字),最长不要超过 25 词;
-- 不要打乱顺序,不要丢词、重复词;
-- 尽量在自然停顿、标点、从句边界处断开;
-- 说话人切换时，如果双方说话内容都很短促，可以不断句。
-只输出 JSON:{"sentences": [[id, id, ...], [id, ...]]},id 为输入中的编号整数,每句列出该句包含的全部 id。"""
 
 
 def _render(words: list[Word]) -> str:
@@ -41,7 +34,7 @@ def split(llm: LLM, words: list[Word], progress=lambda done, total: None) -> lis
     pos = 0
     while pos < len(words):
         hi = min(pos + CHUNK, len(words))
-        data = llm.chat_json(SYSTEM, _render(words[pos:hi]))
+        data = llm.chat_json(prompts.get("segment", "system"), _render(words[pos:hi]))
         starts = _starts(data.get("sentences", []), pos, hi)
         if hi < len(words) and len(starts) > 1:
             # the last sentence may be cut by the chunk boundary: redo it with the next chunk
