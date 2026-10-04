@@ -1,0 +1,1 @@
+Please Reference: https://learn.microsoft.com/en-us/azure/ai-services/speech-service/mai-transcribe?pivots=ai-foundry#use-a-mai-transcribe-model

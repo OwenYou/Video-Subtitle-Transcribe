@@ -1,0 +1,42 @@
+from vtt import export, segment
+from vtt.asr import parse_words
+from vtt.models import Word, sentences_from_breaks, speaker_text
+
+
+def words(n=8, spk=None):
+    return [Word(i, f"w{i}", i * 1.0, i * 1.0 + 0.5, (spk or {}).get(i)) for i in range(n)]
+
+
+def test_starts_tolerates_bad_llm_output():
+    # duplicated id 2, missing id 5, out-of-range 99, non-int
+    out = segment._starts([[0, 1, 2], [2, 3], [4, 6, 99], ["x"]], 0, 8)
+    assert out == [0, 2, 4]
+
+
+def test_sentences_cover_all_words_exactly_once():
+    w = words()
+    sents = sentences_from_breaks(w, [3, 3, 6, 100, -1])
+    assert [x.id for s in sents for x in s] == list(range(8))
+
+
+def test_srt_timelines_identical():
+    w = words()
+    times = export.timeline(w, [4])
+    a = export.srt(times, ["a", "b"])
+    b = export.srt(times, ["甲", "乙"])
+    assert [l for l in a.splitlines() if "-->" in l] == [l for l in b.splitlines() if "-->" in l]
+    assert "00:00:00,000 --> 00:00:03,500" in a
+
+
+def test_speaker_dash():
+    w = words(4, {0: 1, 1: 1, 2: 2, 3: 2})
+    assert speaker_text(w) == "-w0 w1 -w2 w3"
+    assert speaker_text(w[:2]) == "w0 w1"
+
+
+def test_parse_words_skips_audio_events():
+    r = {"words": [{"word": "Hi", "start": 0, "end": 1, "speaker": 0},
+                   {"word": "(laughter)", "start": 1, "end": 2, "type": "audio_event"},
+                   {"word": "there", "start": 2, "end": 3}]}
+    ws = parse_words(r)
+    assert [w.text for w in ws] == ["Hi", "there"] and [w.id for w in ws] == [0, 1]
