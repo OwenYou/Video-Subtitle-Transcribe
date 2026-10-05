@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 _CJK = re.compile(r"[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]")
 
@@ -40,6 +40,13 @@ def speaker_text(words: list[Word]) -> str:
     if len(turns) == 1:
         return join_words(turns[0])
     return " ".join("-" + join_words(t) for t in turns)
+
+
+def delete_word(words: list[Word], breaks: list[int], i: int) -> tuple[list[Word], list[int]]:
+    """Remove word `i`, renumber ids and shift breaks. A sentence that loses its only word disappears."""
+    new = [replace(w, id=k) for k, w in enumerate(words[:i] + words[i + 1:])]
+    shifted = {b - 1 if b > i else b for b in breaks}
+    return new, sorted({0, *[b for b in shifted if 0 < b < len(new)]})
 
 
 def sentences_from_breaks(words: list[Word], breaks: list[int]) -> list[list[Word]]:

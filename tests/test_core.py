@@ -70,3 +70,15 @@ def test_project_roundtrip_and_sanitizing(tmp_path):
     r = Project.from_dict(d)
     assert r.breaks == [0, 3] and r.translations == []
     assert not list(tmp_path.glob("*.tmp"))
+
+
+def test_delete_word_shifts_breaks_and_ids():
+    from vtt.models import delete_word
+    w = words(6)
+    nw, nb = delete_word(w, [0, 2, 3, 5], 1)
+    assert [x.id for x in nw] == list(range(5)) and [x.text for x in nw] == ["w0", "w2", "w3", "w4", "w5"]
+    assert nb == [0, 1, 2, 4]
+    nw, nb = delete_word(w, [0, 2, 3, 5], 2)  # w2 starts a sentence; next word takes over
+    assert nb == [0, 2, 4]
+    nw, nb = delete_word(w, [0, 2, 3, 5], 5)  # sole word of the last sentence: sentence disappears
+    assert nb == [0, 2, 3]

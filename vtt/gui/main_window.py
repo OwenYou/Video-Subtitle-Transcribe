@@ -136,9 +136,11 @@ class MainWindow(QMainWindow):
         # sentence tab
         sw = QWidget()
         sv = QVBoxLayout(sw)
-        sv.addWidget(QLabel("拖拽分割线调整断句(以 word 为单位);双击单词 = 在此处新增分割线;双击分割线 = 删除。"))
+        sv.addWidget(QLabel("拖拽分割线调整断句(以 word 为单位);双击单词 = 在此处新增分割线;双击分割线 = 删除。\n"
+                            "单击单词选中(←/→ 移动选择),Delete/Backspace 删除该词,回车编辑、再按回车确认(Esc 取消)。"))
         self.view = SentenceView()
         self.view.breaksChanged.connect(self.on_breaks_changed)
+        self.view.wordsChanged.connect(self.on_words_changed)
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setWidget(self.view)
@@ -358,6 +360,14 @@ class MainWindow(QMainWindow):
         self.translations = []  # sentences changed: translation is stale
         self._save_state()
         self.refresh_translations()
+
+    def on_words_changed(self, words, breaks):
+        n_old = len(sentences_from_breaks(self.words, self.breaks))
+        self.words, self.breaks = words, breaks
+        if len(sentences_from_breaks(words, breaks)) != n_old:
+            self.translations = []  # a sentence vanished: translations no longer line up
+        self._save_state()
+        self.refresh_all()
 
     def refresh_translations(self):
         sents = sentences_from_breaks(self.words, self.breaks)

@@ -1,19 +1,34 @@
 """Word-flow view: sentences are colored, dividers between them can be dragged at word granularity."""
 from __future__ import annotations
 
+from dataclasses import replace
+
 from PySide6.QtCore import QPointF, QRect, Qt, Signal
 from PySide6.QtGui import QColor, QFontMetrics, QPainter, QPen
-from PySide6.QtWidgets import QWidget
+from PySide6.QtWidgets import QLineEdit, QWidget
 
-from ..models import Word
+from ..models import Word, delete_word
 
 PALETTE = ["#dbeafe", "#fde68a", "#d1fae5", "#fce7f3", "#e9d5ff", "#fed7aa"]
 PAD_X, ROW_H, GAP, MARGIN = 6, 30, 2, 10
 GRAB = 8  # px around a divider that grabs it
 
 
+class _WordEditor(QLineEdit):
+    cancelled = Signal()
+
+    def keyPressEvent(self, e):
+        if e.key() == Qt.Key_Escape:
+            self.cancelled.emit()
+        else:
+            super().keyPressEvent(e)
+            if e.key() in (Qt.Key_Return, Qt.Key_Enter):
+                e.accept()  # QLineEdit ignores Enter; keep it from reaching the view and reopening the editor
+
+
 class SentenceView(QWidget):
     breaksChanged = Signal(list)
+    wordsChanged = Signal(list, list)  # (words, breaks) after a word was edited or deleted
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -21,12 +36,17 @@ class SentenceView(QWidget):
         self.breaks: list[int] = [0]  # sorted sentence-start indices, always contains 0
         self._rects: list[QRect] = []
         self._drag: int | None = None  # index of the break currently dragged
+        self._sel: int | None = None  # selected word index
+        self._editor: _WordEditor | None = None
+        self.setFocusPolicy(Qt.StrongFocus)
         self.setMouseTracking(True)
         self.setMinimumHeight(ROW_H + 2 * MARGIN)
 
     # ---- data ----
     def set_data(self, words: list[Word], breaks: list[int]) -> None:
+        self._close_editor()
         self.words = words
+        self._sel = None if not words else min(self._sel or 0, len(words) - 1) if self._sel is not None else None
         self.breaks = sorted({0, *[b for b in breaks if 0 < b < len(words)]})
         self._relayout()
         self.update()
@@ -73,6 +93,10 @@ class SentenceView(QWidget):
             p.drawRoundedRect(r, 3, 3)
             p.setPen(QColor("#111827"))
             p.drawText(r, Qt.AlignCenter, w.text.strip())
+            if i == self._sel:
+                p.setPen(QPen(QColor("#2563eb"), 2))
+                p.setBrush(Qt.NoBrush)
+                p.drawRoundedRect(r.adjusted(0, 0, -1, -1), 3, 3)
         for bi, b in enumerate(self.breaks):
             if b == 0:
                 continue
@@ -108,7 +132,11 @@ class SentenceView(QWidget):
     # ---- mouse ----
     def mousePressEvent(self, e):
         if e.button() == Qt.LeftButton:
-            self._drag = self._divider_at(e.position().toPoint())
+            pos = e.position().toPoint()
+            self._drag = self._divider_at(pos)
+            self.setFocus()
+            if self._drag is None:
+                self._sel = self._word_at(pos)
             self.update()
 
     def mouseMoveEvent(self, e):
@@ -149,3 +177,73 @@ class SentenceView(QWidget):
         self._drag = None
         self.update()
         self._emit()
+
+    # ---- keyboard: select / delete / edit words ----
+    def keyPressEvent(self, e):
+        if self._sel is None or not self.words:
+            return super().keyPressEvent(e)
+        k = e.key()
+        if k in (Qt.Key_Delete, Qt.Key_Backspace):
+            self._delete(self._sel)
+        elif k in (Qt.Key_Return, Qt.Key_Enter):
+            self._start_edit()
+        elif k in (Qt.Key_Left, Qt.Key_Right):
+            self._sel = min(max(self._sel + (1 if k == Qt.Key_Right else -1), 0), len(self.words) - 1)
+            self.update()
+        else:
+            super().keyPressEvent(e)
+
+    def _delete(self, i: int) -> None:
+        if len(self.words) <= 1:
+            return
+        words, breaks = delete_word(self.words, self.breaks, i)
+        self._sel = min(i, len(words) - 1)
+        self.wordsChanged.emit(words, breaks)
+
+    def _start_edit(self) -> None:
+        i = self._sel
+        r = self._rects[i]
+        color = PALETTE[self._sentence_of(i) % len(PALETTE)]
+        ed = _WordEditor(self.words[i].text.strip(), self)
+        # in place: same box, font and fill as the block, so only the border tells it is being edited
+        ed.setFont(self.font())
+        ed.setFrame(False)
+        ed.setTextMargins(0, 0, 0, 0)
+        ed.setContentsMargins(0, 0, 0, 0)
+        ed.setAlignment(Qt.AlignCenter)
+        ed.setStyleSheet(f"QLineEdit {{ background: {color}; color: #111827; padding: 0; margin: 0;"
+                         " border: 2px solid #2563eb; border-radius: 3px; }")
+        fm = QFontMetrics(self.font())
+
+        def fit() -> None:  # grow with the text, anchored at the block's left edge
+            ed.setGeometry(r.left(), r.top(), max(r.width(), fm.horizontalAdvance(ed.text()) + 2 * PAD_X), r.height())
+
+        ed.textChanged.connect(fit)
+        ed.editingFinished.connect(self._commit_edit)
+        ed.cancelled.connect(self._close_editor)
+        self._editor = ed
+        fit()
+        ed.show()
+        ed.setFocus()
+        ed.selectAll()
+
+    def _close_editor(self) -> None:
+        ed, self._editor = self._editor, None
+        if ed is not None:
+            ed.hide()
+            ed.deleteLater()
+            self.setFocus()
+
+    def _commit_edit(self) -> None:
+        ed = self._editor
+        if ed is None or self._sel is None:
+            return
+        text = ed.text().strip()
+        self._close_editor()
+        if text == self.words[self._sel].text.strip():
+            return
+        if not text:
+            return self._delete(self._sel)
+        words = list(self.words)
+        words[self._sel] = replace(words[self._sel], text=text)
+        self.wordsChanged.emit(words, list(self.breaks))
