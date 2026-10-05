@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 
-from PySide6.QtWidgets import (QCheckBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QHBoxLayout,
+from PySide6.QtWidgets import (QCheckBox, QDialog, QDoubleSpinBox, QDialogButtonBox, QFileDialog, QFormLayout, QHBoxLayout,
                                QLabel, QLineEdit, QMessageBox, QPlainTextEdit, QPushButton, QWidget)
 
 from ..config import APIKEY_PATH, Settings, load_keys
@@ -48,6 +48,19 @@ class SettingsDialog(QDialog):
         form.addRow("源语言", self.src)
         form.addRow("目标语言", self.tgt)
 
+        self.close_gaps = QCheckBox("导出时闭合小间隙(延长前一个字幕块至下一块开头)")
+        self.close_gaps.setChecked(st.close_gaps)
+        self.gap = QDoubleSpinBox()
+        self.gap.setRange(0.0, 10.0)
+        self.gap.setSingleStep(0.05)
+        self.gap.setDecimals(2)
+        self.gap.setSuffix(" 秒")
+        self.gap.setValue(st.gap_threshold)
+        self.gap.setEnabled(st.close_gaps)
+        self.close_gaps.toggled.connect(self.gap.setEnabled)
+        form.addRow("", self.close_gaps)
+        form.addRow("闭合阈值(间隙 ≤ 此值才闭合)", self.gap)
+
         self.autosave = QCheckBox("自动保存工程文件(断句、翻译、编辑后及关闭时)")
         self.autosave.setChecked(st.autosave)
         form.addRow("", self.autosave)
@@ -83,6 +96,8 @@ class SettingsDialog(QDialog):
         st.llm_model = self.llm_model.text().strip()
         st.source_lang = self.src.text().strip()
         st.target_lang = self.tgt.text().strip() or "zh"
+        st.close_gaps = self.close_gaps.isChecked()
+        st.gap_threshold = self.gap.value()
         st.autosave = self.autosave.isChecked()
         st.save()
         self.accept()

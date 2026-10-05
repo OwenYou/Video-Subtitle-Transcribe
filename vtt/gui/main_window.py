@@ -370,7 +370,7 @@ class MainWindow(QMainWindow):
         if not d:
             return
         paths = export.write_all(Path(d), self.video.stem if self.video else "output", self.words, self.breaks,
-                                 self.translations)
+                                 self.translations, self.st.gap_threshold if self.st.close_gaps else 0.0)
         QMessageBox.information(self, "导出完成", "\n".join(str(p) for p in paths))
 
     # ---------- views ----------

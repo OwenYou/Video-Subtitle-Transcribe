@@ -59,7 +59,7 @@ uv run python main.py
 
   也可用环境变量 `VTT_ASR_API_KEY`、`VTT_LLM_API_KEY` 覆盖。
 - GUI 的“设置”页(保存为 `config.json`,已被 git 忽略):ffmpeg 安装目录、ASR URL 与模型、
-  LLM 的 API URL 与模型 ID(OpenAI 格式)、源语言(留空自动检测)、目标语言、是否启用说话人分离、是否自动保存工程。
+  LLM 的 API URL 与模型 ID(OpenAI 格式)、源语言(留空自动检测)、目标语言、是否启用说话人分离、是否自动保存工程、导出时是否闭合小间隙及阈值(默认开启、0.2 秒)。
   默认值见 `vtt/config.py`。
 - “ASR 额外请求参数”是合并进请求体的 JSON。OpenRouter 对该模型的顶层 `diarize`/`keyterms` 会返回 400,
   所以说话人分离、术语偏置、`transcribeStyle` 均通过 `provider.options.azure` 透传。

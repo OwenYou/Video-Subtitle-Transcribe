@@ -82,3 +82,12 @@ def test_delete_word_shifts_breaks_and_ids():
     assert nb == [0, 2, 4]
     nw, nb = delete_word(w, [0, 2, 3, 5], 5)  # sole word of the last sentence: sentence disappears
     assert nb == [0, 2, 3]
+
+
+def test_close_gaps():
+    t = [(0.0, 1.0), (1.2, 2.0), (2.5, 3.0), (2.9, 4.0)]  # gaps: 0.2 (close), 0.5 (keep), -0.1 overlap (keep)
+    assert export.close_gaps(t, 0.2) == [(0.0, 1.2), (1.2, 2.0), (2.5, 3.0), (2.9, 4.0)]
+    assert export.close_gaps(t, 0.5)[1] == (1.2, 2.5)
+    w = words(4)  # words 1s apart, 0.5s long -> 0.5s gaps between 2-word sentences
+    assert export.timeline(w, [2]) == [(0.0, 1.5), (2.0, 3.5)]
+    assert export.timeline(w, [1, 2, 3], 0.5)[0] == (0.0, 1.0)

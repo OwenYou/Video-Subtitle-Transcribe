@@ -25,6 +25,8 @@ class Settings:
     llm_model: str = "deepseek-flash"
     source_lang: str = ""  # empty = auto-detect
     target_lang: str = "zh"
+    close_gaps: bool = True  # export: extend a subtitle to the next one when the gap between them is small
+    gap_threshold: float = 0.2  # seconds; gaps <= this are closed
     autosave: bool = True  # write the project file after every change / on close
 
     @classmethod
