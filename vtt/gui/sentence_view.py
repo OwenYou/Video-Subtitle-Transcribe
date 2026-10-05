@@ -1,6 +1,7 @@
 """Word-flow view: sentences are colored, dividers between them can be dragged at word granularity."""
 from __future__ import annotations
 
+from bisect import bisect_left, bisect_right
 from dataclasses import replace
 
 from PySide6.QtCore import QPointF, QRect, Qt, Signal
@@ -35,6 +36,9 @@ class SentenceView(QWidget):
         self.words: list[Word] = []
         self.breaks: list[int] = [0]  # sorted sentence-start indices, always contains 0
         self._rects: list[QRect] = []
+        self._widths: list[int] = []  # cached text widths, only recomputed when the words change
+        self._row_tops: list[int] = []  # y of each visual row
+        self._row_starts: list[int] = []  # index of the first word of each visual row
         self._drag: int | None = None  # index of the break currently dragged
         self._sel: int | None = None  # selected word index
         self._editor: _WordEditor | None = None
@@ -46,6 +50,7 @@ class SentenceView(QWidget):
     def set_data(self, words: list[Word], breaks: list[int]) -> None:
         self._close_editor()
         self.words = words
+        self._widths = []
         self._sel = None if not words else min(self._sel or 0, len(words) - 1) if self._sel is not None else None
         self.breaks = sorted({0, *[b for b in breaks if 0 < b < len(words)]})
         self._relayout()
@@ -56,17 +61,32 @@ class SentenceView(QWidget):
 
     # ---- layout ----
     def _relayout(self) -> None:
-        fm = QFontMetrics(self.font())
+        if len(self._widths) != len(self.words):
+            fm = QFontMetrics(self.font())
+            self._widths = [fm.horizontalAdvance(w.text.strip()) + 2 * PAD_X for w in self.words]
         x, y = MARGIN, MARGIN
         maxw = max(self.width(), 200) - MARGIN
         self._rects = []
-        for w in self.words:
-            ww = fm.horizontalAdvance(w.text.strip()) + 2 * PAD_X
+        self._row_tops, self._row_starts = [], []
+        for i, ww in enumerate(self._widths):
             if x + ww > maxw and x > MARGIN:
                 x, y = MARGIN, y + ROW_H + 6
+            if not self._row_tops or self._row_tops[-1] != y:
+                self._row_tops.append(y)
+                self._row_starts.append(i)
             self._rects.append(QRect(x, y, ww, ROW_H))
             x += ww + GAP
         self.setMinimumHeight(y + ROW_H + MARGIN)
+
+    def _row_range(self, top: int, bottom: int) -> tuple[int, int]:
+        """Word index range [a, b) of the rows intersecting the y-span [top, bottom]."""
+        if not self._rects:
+            return 0, 0
+        r0 = max(bisect_right(self._row_tops, top - ROW_H) , 0)
+        r1 = bisect_right(self._row_tops, bottom)
+        a = self._row_starts[r0] if r0 < len(self._row_starts) else len(self._rects)
+        b = self._row_starts[r1] if r1 < len(self._row_starts) else len(self._rects)
+        return a, b
 
     def resizeEvent(self, e):
         self._relayout()
@@ -86,21 +106,29 @@ class SentenceView(QWidget):
     def paintEvent(self, e):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
-        p.fillRect(self.rect(), QColor("#ffffff"))
-        for i, (w, r) in enumerate(zip(self.words, self._rects)):
+        clip = e.rect()
+        p.fillRect(clip, QColor("#ffffff"))
+        a, b = self._row_range(clip.top() - 4, clip.bottom() + 4)  # only the rows being exposed
+        si = self._sentence_of(a) if a < len(self.words) else 0
+        nxt = self.breaks[si + 1] if si + 1 < len(self.breaks) else len(self.words)
+        for i in range(a, b):
+            while i >= nxt:
+                si += 1
+                nxt = self.breaks[si + 1] if si + 1 < len(self.breaks) else len(self.words)
+            r = self._rects[i]
             p.setPen(Qt.NoPen)
-            p.setBrush(QColor(PALETTE[self._sentence_of(i) % len(PALETTE)]))
+            p.setBrush(QColor(PALETTE[si % len(PALETTE)]))
             p.drawRoundedRect(r, 3, 3)
             p.setPen(QColor("#111827"))
-            p.drawText(r, Qt.AlignCenter, w.text.strip())
+            p.drawText(r, Qt.AlignCenter, self.words[i].text.strip())
             if i == self._sel:
                 p.setPen(QPen(QColor("#2563eb"), 2))
                 p.setBrush(Qt.NoBrush)
                 p.drawRoundedRect(r.adjusted(0, 0, -1, -1), 3, 3)
-        for bi, b in enumerate(self.breaks):
-            if b == 0:
-                continue
-            r = self._rects[b]
+                p.setPen(QColor("#111827"))
+        lo, hi = bisect_left(self.breaks, a), bisect_left(self.breaks, b)
+        for bi in range(max(lo, 1), hi):
+            r = self._rects[self.breaks[bi]]
             active = self._drag == bi
             p.setPen(QPen(QColor("#dc2626" if active else "#374151"), 4 if active else 3))
             p.drawLine(QPointF(r.left() - GAP / 2 - 1, r.top() - 3), QPointF(r.left() - GAP / 2 - 1, r.bottom() + 3))
@@ -108,24 +136,26 @@ class SentenceView(QWidget):
     # ---- hit testing ----
     def _nearest_boundary(self, pos) -> int:
         best, bd = 0, 1e18
-        for i, r in enumerate(self._rects):
+        a, b = self._row_range(pos.y() - ROW_H, pos.y() + ROW_H)
+        for i in range(a, b):
+            r = self._rects[i]
             d = (r.left() - pos.x()) ** 2 + (r.center().y() - pos.y()) ** 2
             if d < bd:
                 best, bd = i, d
         return best
 
     def _divider_at(self, pos) -> int | None:
-        for bi, b in enumerate(self.breaks):
-            if b == 0:
-                continue
-            r = self._rects[b]
+        a, hi = self._row_range(pos.y() - ROW_H, pos.y() + ROW_H)
+        for bi in range(max(bisect_left(self.breaks, a), 1), bisect_left(self.breaks, hi)):
+            r = self._rects[self.breaks[bi]]
             if abs(pos.x() - (r.left() - GAP / 2)) <= GRAB and r.top() - 4 <= pos.y() <= r.bottom() + 4:
                 return bi
         return None
 
     def _word_at(self, pos) -> int | None:
-        for i, r in enumerate(self._rects):
-            if r.contains(pos):
+        a, b = self._row_range(pos.y() - ROW_H, pos.y() + ROW_H)
+        for i in range(a, b):
+            if self._rects[i].contains(pos):
                 return i
         return None
 

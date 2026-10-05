@@ -111,7 +111,8 @@ class MainWindow(QMainWindow):
         self.info = QLabel("请先在“设置”中填写 ffmpeg 目录和 LLM 参数,密钥写入 apikey.json。然后选择视频。")
         v.addWidget(self.info)
 
-        tabs = QTabWidget()
+        tabs = self.tabs = QTabWidget()
+        tabs.currentChanged.connect(lambda _: self._flush_translations())
         v.addWidget(tabs, 1)
 
         # glossary tab
@@ -161,6 +162,9 @@ class MainWindow(QMainWindow):
         tabs.addTab(self.tr_table, "译文")
 
         self.statusBar().showMessage("就绪")
+        self._tr_stale = False
+        self._autosave_timer = QTimer(self, singleShot=True, interval=800)  # debounce: project file is ~2MB
+        self._autosave_timer.timeout.connect(self._autosave_now)
 
     # ---------- infra ----------
     def _llm(self) -> LLM:
@@ -209,7 +213,11 @@ class MainWindow(QMainWindow):
         if self.words:
             cache.store("project", self._fingerprint(), {"breaks": self.breaks, "translations": self.translations})
             if self.project_path and self.st.autosave:
-                self._write_project(self.project_path)  # autosave
+                self._autosave_timer.start()
+
+    def _autosave_now(self):
+        if self.project_path and self.words and self.st.autosave:
+            self._write_project(self.project_path)
 
     # ---------- project file ----------
     def _build_menu(self):
@@ -266,6 +274,7 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(f"已打开工程:{f}({len(p.words)} 个词)")
 
     def closeEvent(self, e):
+        self._autosave_timer.stop()
         if self.project_path and self.words and self.st.autosave:
             self._write_project(self.project_path)
         super().closeEvent(e)
@@ -394,7 +403,15 @@ class MainWindow(QMainWindow):
         self._save_state()
         self.refresh_all()
 
+    def _flush_translations(self):
+        if self._tr_stale and self.tabs.currentWidget() is self.tr_table:
+            self.refresh_translations()
+
     def refresh_translations(self):
+        if self.tabs.currentWidget() is not self.tr_table:
+            self._tr_stale = True  # rebuilding ~1000+ rows on every drag is wasteful; do it when the tab is shown
+            return
+        self._tr_stale = False
         sents = sentences_from_breaks(self.words, self.breaks)
         self.tr_table.blockSignals(True)
         self.tr_table.setRowCount(len(sents))
