@@ -82,6 +82,9 @@ class MainWindow(QMainWindow):
         self.translations: list[str] = []
         self._worker: Worker | None = None
         self.project_path: Path | None = None
+        # layers ("words"/"breaks"/"tr") the user touched since the program last generated them; a false
+        # positive (edited, then reverted) only costs one extra confirmation, so no diffing is done
+        self._dirty: set[str] = set()
         self._build_menu()
 
         root = QWidget()
@@ -180,6 +183,19 @@ class MainWindow(QMainWindow):
         for b in self.btns.values():
             b.setEnabled(True)
 
+    def _edited(self, *layers: str) -> list[str]:
+        has = {"words": bool(self.words), "breaks": self.breaks != [0], "tr": bool(self.translations)}
+        names = {"words": "原文字词", "breaks": "断句", "tr": "译文"}
+        return [names[k] for k in layers if k in self._dirty and has[k]]
+
+    def _confirm_overwrite(self, *layers: str) -> bool:
+        edited = self._edited(*layers)
+        if not edited:
+            return True
+        r = QMessageBox.question(self, "确认覆盖", f"此操作会覆盖你已编辑的内容:{'、'.join(edited)}。\n\n是否继续?",
+                                 QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+        return r == QMessageBox.Yes
+
     def _need_words(self) -> bool:
         if not self.words:
             QMessageBox.information(self, "提示", "请先完成转写。")
@@ -240,6 +256,7 @@ class MainWindow(QMainWindow):
             return QMessageBox.critical(self, "打开工程失败", f"{type(e).__name__}: {e}")
         self.project_path = Path(f)
         self.words, self.breaks, self.translations = p.words, p.breaks, p.translations
+        self._dirty = {"words", "breaks", "tr"}  # unknown provenance: assume edited
         self.video = Path(p.video) if p.video else None
         self.st.source_lang, self.st.target_lang = p.source_lang, p.target_lang
         self._set_glossary(p.glossary)
@@ -271,6 +288,8 @@ class MainWindow(QMainWindow):
     def run_asr(self):
         if not self.video:
             return QMessageBox.information(self, "提示", "请先选择视频。")
+        if not self._confirm_overwrite("words", "breaks", "tr"):
+            return
         terms = glossary.keyterms(self._read_glossary())
 
         def job(say):
@@ -283,6 +302,8 @@ class MainWindow(QMainWindow):
         def done(words):
             self.words = words
             self._load_state()
+            # state restored from the project cache may carry earlier manual edits: treat it as edited
+            self._dirty = {"breaks", "tr"}
             self.refresh_all()
             self.statusBar().showMessage(f"转写完成:{len(words)} 个词" + (f",使用 {len(terms)} 条术语 biasing" if terms else ""))
 
@@ -305,7 +326,7 @@ class MainWindow(QMainWindow):
         self._run(job, done)
 
     def run_split(self):
-        if not self._need_words():
+        if not self._need_words() or not self._confirm_overwrite("breaks", "tr"):
             return
 
         def job(say):
@@ -314,6 +335,7 @@ class MainWindow(QMainWindow):
         def done(breaks):
             self.breaks = breaks
             self.translations = []
+            self._dirty -= {"breaks", "tr"}
             self._save_state()
             self.refresh_all()
             self.statusBar().showMessage(f"断句完成:{len(breaks)} 句")
@@ -321,7 +343,7 @@ class MainWindow(QMainWindow):
         self._run(job, done)
 
     def run_translate(self):
-        if not self._need_words():
+        if not self._need_words() or not self._confirm_overwrite("tr"):
             return
         terms = self._read_glossary()
 
@@ -331,6 +353,7 @@ class MainWindow(QMainWindow):
 
         def done(res):
             self.translations = res
+            self._dirty.discard("tr")
             self._save_state()
             self.refresh_translations()
             self.statusBar().showMessage("翻译完成")
@@ -357,6 +380,7 @@ class MainWindow(QMainWindow):
 
     def on_breaks_changed(self, breaks):
         self.breaks = breaks
+        self._dirty.add("breaks")
         self.translations = []  # sentences changed: translation is stale
         self._save_state()
         self.refresh_translations()
@@ -364,6 +388,7 @@ class MainWindow(QMainWindow):
     def on_words_changed(self, words, breaks):
         n_old = len(sentences_from_breaks(self.words, self.breaks))
         self.words, self.breaks = words, breaks
+        self._dirty.add("words")
         if len(sentences_from_breaks(words, breaks)) != n_old:
             self.translations = []  # a sentence vanished: translations no longer line up
         self._save_state()
@@ -391,6 +416,7 @@ class MainWindow(QMainWindow):
         if len(self.translations) != n:
             self.translations = [self.tr_table.item(i, 3).text() for i in range(n)]
         self.translations[item.row()] = item.text()
+        self._dirty.add("tr")
         self._save_state()
 
     # ---------- glossary ----------
