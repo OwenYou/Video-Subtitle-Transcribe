@@ -53,3 +53,20 @@ def test_prompts_render_and_keep_json_braces():
     assert '{"terms"' in prompts.get("glossary", "system")
     assert '{"sentences"' in prompts.get("segment", "system")
     assert "{existing}" not in prompts.get("glossary", "user_existing", existing="E")
+
+
+def test_project_roundtrip_and_sanitizing(tmp_path):
+    from vtt.glossary import Term
+    from vtt.project import Project
+    w = words(6, {0: 1, 1: 1})
+    p = Project("v.mp4", "en", "zh", w, [0, 3], ["甲", "乙"], [Term("a", "b", "c")])
+    f = tmp_path / "x.json"
+    p.save(f)
+    q = Project.load(f)
+    assert q.words == w and q.breaks == [0, 3] and q.translations == ["甲", "乙"] and q.glossary == p.glossary
+    d = p.to_dict()
+    d["breaks"] = [3, 3, 99, -1]  # sanitized -> still 2 sentences
+    d["translations"] = ["only one"]  # mismatch -> dropped as stale
+    r = Project.from_dict(d)
+    assert r.breaks == [0, 3] and r.translations == []
+    assert not list(tmp_path.glob("*.tmp"))

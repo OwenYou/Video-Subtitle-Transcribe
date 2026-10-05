@@ -25,6 +25,7 @@ class Settings:
     llm_model: str = "deepseek-flash"
     source_lang: str = ""  # empty = auto-detect
     target_lang: str = "zh"
+    autosave: bool = True  # write the project file after every change / on close
 
     @classmethod
     def load(cls) -> "Settings":

@@ -8,6 +8,7 @@ from PySide6.QtWidgets import (QFileDialog, QHBoxLayout, QLabel, QMainWindow, QM
                                QLineEdit, QScrollArea, QStyledItemDelegate, QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget)
 
 from .. import asr, audio, cache, export, glossary, segment, translate
+from ..project import SUFFIX, Project
 from ..config import Settings, load_keys
 from ..llm import LLM
 from ..models import Word, sentences_from_breaks, speaker_text
@@ -80,6 +81,8 @@ class MainWindow(QMainWindow):
         self.breaks: list[int] = [0]
         self.translations: list[str] = []
         self._worker: Worker | None = None
+        self.project_path: Path | None = None
+        self._build_menu()
 
         root = QWidget()
         self.setCentralWidget(root)
@@ -187,6 +190,66 @@ class MainWindow(QMainWindow):
     def _save_state(self):
         if self.words:
             cache.store("project", self._fingerprint(), {"breaks": self.breaks, "translations": self.translations})
+            if self.project_path and self.st.autosave:
+                self._write_project(self.project_path)  # autosave
+
+    # ---------- project file ----------
+    def _build_menu(self):
+        m = self.menuBar().addMenu("工程")
+        for text, key, fn in [("打开工程…", "Ctrl+O", self.open_project), ("保存工程", "Ctrl+S", self.save_project),
+                              ("另存为…", "Ctrl+Shift+S", self.save_project_as)]:
+            a = m.addAction(text)
+            a.setShortcut(key)
+            a.triggered.connect(fn)
+
+    def _snapshot(self) -> Project:
+        return Project(str(self.video or ""), self.st.source_lang, self.st.target_lang, self.words, self.breaks,
+                       self.translations, self._read_glossary())
+
+    def _write_project(self, path: Path):
+        try:
+            self._snapshot().save(path)
+        except OSError as e:
+            self.statusBar().showMessage(f"工程保存失败:{e}")
+
+    def save_project(self):
+        if not self.project_path:
+            return self.save_project_as()
+        self._write_project(self.project_path)
+        self.statusBar().showMessage(f"已保存工程:{self.project_path}")
+
+    def save_project_as(self):
+        if not self.words:
+            return QMessageBox.information(self, "提示", "还没有可保存的转写结果。")
+        stem = self.video.stem if self.video else "project"
+        start = str((self.video.parent if self.video else Path()) / (stem + ".project" + SUFFIX))
+        f, _ = QFileDialog.getSaveFileName(self, "保存工程", start, f"工程 (*{SUFFIX})")
+        if f:
+            self.project_path = Path(f)
+            self.save_project()
+
+    def open_project(self):
+        f, _ = QFileDialog.getOpenFileName(self, "打开工程", "", f"工程 (*{SUFFIX});;所有文件 (*)")
+        if not f:
+            return
+        try:
+            p = Project.load(Path(f))
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            return QMessageBox.critical(self, "打开工程失败", f"{type(e).__name__}: {e}")
+        self.project_path = Path(f)
+        self.words, self.breaks, self.translations = p.words, p.breaks, p.translations
+        self.video = Path(p.video) if p.video else None
+        self.st.source_lang, self.st.target_lang = p.source_lang, p.target_lang
+        self._set_glossary(p.glossary)
+        self.refresh_all()
+        missing = self.video and not self.video.exists()
+        self.info.setText(f"视频:{p.video}" + ("(文件不存在,请重新选择)" if missing else ""))
+        self.statusBar().showMessage(f"已打开工程:{f}({len(p.words)} 个词)")
+
+    def closeEvent(self, e):
+        if self.project_path and self.words and self.st.autosave:
+            self._write_project(self.project_path)
+        super().closeEvent(e)
 
     def _load_state(self):
         s = cache.load("project", self._fingerprint())

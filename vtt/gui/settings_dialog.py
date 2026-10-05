@@ -48,6 +48,10 @@ class SettingsDialog(QDialog):
         form.addRow("源语言", self.src)
         form.addRow("目标语言", self.tgt)
 
+        self.autosave = QCheckBox("自动保存工程文件(断句、翻译、编辑后及关闭时)")
+        self.autosave.setChecked(st.autosave)
+        form.addRow("", self.autosave)
+
         keys = load_keys()
         ok = lambda v: "已配置" if v else "未配置"  # noqa: E731
         form.addRow(QLabel(f"密钥存放于 {APIKEY_PATH.name}(不在此编辑)。ASR key: {ok(keys['asr_api_key'])};"
@@ -79,5 +83,6 @@ class SettingsDialog(QDialog):
         st.llm_model = self.llm_model.text().strip()
         st.source_lang = self.src.text().strip()
         st.target_lang = self.tgt.text().strip() or "zh"
+        st.autosave = self.autosave.isChecked()
         st.save()
         self.accept()
