@@ -18,6 +18,26 @@
 ASR 结果和 LLM 响应都按请求内容缓存在 `cache/`,重复运行不会再次请求在线服务;
 手动编辑的断句和译文也会自动保存,重启后恢复。
 
+## 工程文件
+
+ASR 结果、断句、译文和术语表可以保存为本地工程文件(普通 JSON,无特殊后缀),通过菜单“工程”操作:
+打开(Ctrl+O)、保存(Ctrl+S)、另存为(Ctrl+Shift+S,默认名 `<视频名>.project.json`)。
+工程一旦绑定了文件,若“设置”中开启了“自动保存”(默认开启),断句、翻译、编辑译文后以及关闭窗口时会自动写回;
+关闭后只能手动保存。
+
+```json
+{
+  "version": 1, "updated": "...", "video": "路径", "source_lang": "en", "target_lang": "zh",
+  "words": [{"id": 0, "text": "Hi", "start": 0.0, "end": 0.4, "speaker": 0}],
+  "breaks": [0, 12, 30],            // 每句起始的 word 序号,升序且含 0
+  "translations": ["…", "…", "…"],  // 与句子一一对应,空列表 = 未翻译/已过期
+  "glossary": [{"src": "…", "tgt": "…", "note": "…"}]
+}
+```
+
+(实际文件不含注释。)加载时会丢弃非法断句点;译文条数与句数不符则视为过期并清空;
+视频路径失效时会尝试工程文件所在目录中的同名文件。格式见 `vtt/project.py`。
+
 ## 使用
 
 依赖由 uv 管理:
@@ -37,7 +57,7 @@ uv run python main.py
 
   也可用环境变量 `VTT_ASR_API_KEY`、`VTT_LLM_API_KEY` 覆盖。
 - GUI 的“设置”页(保存为 `config.json`,已被 git 忽略):ffmpeg 安装目录、ASR URL 与模型、
-  LLM 的 API URL 与模型 ID(OpenAI 格式)、源语言(留空自动检测)、目标语言、是否启用说话人分离。
+  LLM 的 API URL 与模型 ID(OpenAI 格式)、源语言(留空自动检测)、目标语言、是否启用说话人分离、是否自动保存工程。
   默认值见 `vtt/config.py`。
 - “ASR 额外请求参数”是合并进请求体的 JSON。OpenRouter 对该模型的顶层 `diarize`/`keyterms` 会返回 400,
   所以说话人分离、术语偏置、`transcribeStyle` 均通过 `provider.options.azure` 透传。
@@ -64,6 +84,7 @@ vtt/asr.py               OpenRouter ASR 请求与解析
 vtt/glossary.py          术语表提取与存取
 vtt/segment.py           LLM 断句(按 word id)
 vtt/translate.py         翻译
+vtt/project.py           工程文件(JSON)读写
 vtt/export.py            SRT / transcript 输出
 vtt/cache.py, llm.py     缓存与 OpenAI 兼容客户端
 vtt/gui/                 界面(断句视图、设置、主窗口)
