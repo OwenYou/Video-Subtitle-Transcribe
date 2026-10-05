@@ -22,12 +22,20 @@ def _merge(dst: dict, src: dict) -> dict:
     return dst
 
 
+MAX_PHRASE_WORDS = 6  # Azure phraseList: a phrase of 7+ words makes the provider return 400 (verified)
+
+
+def usable_keyterms(keyterms: list[str]) -> list[str]:
+    return [t for t in keyterms if len(t.split()) <= MAX_PHRASE_WORDS]
+
+
 def build_request(audio: bytes, st: Settings, keyterms: list[str]) -> dict:
     # OpenRouter's top-level `diarize`/`keyterms` are rejected for this model (400); the Azure
     # passthrough (`provider.options.azure`) accepts diarization and phraseList (verified).
     azure: dict = {}
     if st.diarize:
         azure["diarization"] = {"enabled": True}
+    keyterms = usable_keyterms(keyterms)
     if keyterms:
         azure["phraseList"] = {"phrases": keyterms}
     body: dict = {
@@ -72,5 +80,7 @@ def transcribe(mp3: Path, st: Settings, api_key: str, keyterms: list[str]) -> tu
         if r.status_code != 200:
             raise RuntimeError(f"ASR 请求失败 {r.status_code}: {r.text[:1000]}")
         raw = r.json()
+        if raw.get("error"):  # OpenRouter can wrap an upstream failure in a 200; never cache it
+            raise RuntimeError(f"ASR 请求失败: {raw['error']}")
         cache.store("asr", key, raw)
     return parse_words(raw), raw
