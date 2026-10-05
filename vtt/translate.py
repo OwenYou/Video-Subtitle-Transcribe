@@ -7,7 +7,7 @@ from .llm import LLM
 from .models import Word, join_words, sentences_from_breaks, speaker_text
 
 BATCH = 25
-CONTEXT_BEFORE = 4
+MAX_CONTEXT = 400  # translated sentences kept as consistency context; only very long videos hit this
 
 
 def translate(llm: LLM, words: list[Word], breaks: list[int], glossary: list[gl.Term],
@@ -18,7 +18,7 @@ def translate(llm: LLM, words: list[Word], breaks: list[int], glossary: list[gl.
     full = join_words(words)
     for lo in range(0, len(sents), BATCH):
         hi = min(lo + BATCH, len(sents))
-        ctx_lo = max(0, lo - CONTEXT_BEFORE)
+        ctx_lo = max(0, lo - MAX_CONTEXT)
         previous = "\n".join(f"{i}. {sents[i]}  =>  {out[i]}" for i in range(ctx_lo, lo))
         user = prompts.get("translate", "user", glossary=gl.as_prompt(glossary), full=full, previous=previous,
                            sentences="\n".join(f"{i}. {sents[i]}" for i in range(lo, hi)))
