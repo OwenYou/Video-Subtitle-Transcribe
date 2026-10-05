@@ -5,7 +5,7 @@
 
 ## 流程
 
-1. **提取音频**:调用本机 ffmpeg 将视频声轨转为 mp3(16 kHz 单声道)。
+1. **提取音频**:调用本机 ffmpeg 将视频声轨转为 Opus/ogg(16 kHz 单声道;按时长自适应码率 16–128 kbps,文件控制在约 24 MB 内;超过约 5 小时才会分片)。
 2. **ASR 转写**:通过 OpenRouter 调用 `microsoft/mai-transcribe-2`,获得 word 级时间戳和说话人标签。
 3. **术语表**:LLM 从转写文本中提取人名/术语(双语对照:原文、译文、备注),用户可编辑、存盘、再次加载。
    非空的原文列会作为 keyword biasing(`phraseList`)用于重新转写。

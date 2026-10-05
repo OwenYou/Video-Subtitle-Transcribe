@@ -1,4 +1,5 @@
 from vtt import export, segment
+from vtt import asr
 from vtt.asr import parse_words
 from vtt.models import Word, sentences_from_breaks, speaker_text
 
@@ -91,3 +92,53 @@ def test_close_gaps():
     w = words(4)  # words 1s apart, 0.5s long -> 0.5s gaps between 2-word sentences
     assert export.timeline(w, [2]) == [(0.0, 1.5), (2.0, 3.5)]
     assert export.timeline(w, [1, 2, 3], 0.5)[0] == (0.0, 1.0)
+
+
+def test_plan_chunks_overlap_and_tail():
+    w = asr.plan_chunks(6914, 1800, 30)
+    assert w[0] == (0, 1800) and w[-1][1] == 6914
+    assert all(a[1] - b[0] == 30 for a, b in zip(w, w[1:]))  # consecutive windows overlap by exactly 30 s
+    assert asr.plan_chunks(1000, 1800, 30) == [(0, 1000)]
+    assert asr.plan_chunks(1850, 1800, 30) == [(0, 1850)]  # a tail that adds < 2x overlap is absorbed
+
+
+def _timeline(start, end, speaker_of):
+    """A word every 0.5 s (0.4 s long), text = its start time, so duplicates/losses are visible."""
+    return [Word(0, f"{t / 2:g}", t / 2, t / 2 + 0.4, speaker_of(t / 2)) for t in range(int(start * 2), int(end * 2))]
+
+
+def test_merge_chunks_no_loss_no_duplicates_and_speakers_follow():
+    # one continuous transcript cut into [0,100) and [70,170); the 2nd chunk labels the speakers the other way round
+    who = lambda t: 0 if int(t // 10) % 2 == 0 else 1
+    a = _timeline(0, 100, who)
+    b = _timeline(70, 170, lambda t: 1 - who(t))
+    out = asr.merge_chunks([(0, 100, a), (70, 170, b)])
+    assert [w.text for w in out] == [f"{t / 2:g}" for t in range(0, 340)]
+    assert [w.id for w in out] == list(range(340))
+    assert all(w.speaker == who(w.start) for w in out)
+
+
+def test_merge_chunks_cuts_in_a_pause_and_adds_new_speaker():
+    a = [Word(0, "a", 0, 1, 0), Word(1, "b", 79, 80, 0), Word(2, "c", 88, 89, 0)]
+    b = [Word(0, "b", 79, 80, 5), Word(1, "d", 91, 92, 7)]  # chunk 2 starts at 70, 7 is a speaker not seen in the overlap
+    out = asr.merge_chunks([(0, 100, a), (70, 170, b)])
+    assert [w.text for w in out] == ["a", "b", "d"]  # cut at 84 s (middle of the longest shared pause)
+    assert [w.speaker for w in out if w.text == "b"] == [0]
+    assert [w.speaker for w in out if w.text == "d"] == [1]
+
+
+def test_pick_bitrate_fits_budget():
+    from vtt import audio
+    assert audio.pick_bitrate(600) == 128 and audio.pick_bitrate(1500) == 128
+    assert audio.pick_bitrate(3000) == 64
+    assert audio.pick_bitrate(7200) == 24  # 2 h still fits in one request
+    assert audio.pick_bitrate(5 * 3600) == 16
+    assert all(audio.pick_bitrate(t) * 125 * t <= audio.BUDGET_BYTES or audio.pick_bitrate(t) == 16 for t in range(60, 20000, 97))
+
+
+def test_extract_bitrate_keeps_quality_for_chunked_audio():
+    from vtt import audio
+    assert audio.extract_bitrate(7200) == 24       # fits one request
+    assert audio.extract_bitrate(4 * 3600) == 16   # still one request at 16 kbps
+    assert audio.extract_bitrate(6 * 3600) == 128  # will be chunked: keep the intermediate high
+    assert audio.pick_bitrate(1800) == 96          # a 30 min chunk, 21.6 MB

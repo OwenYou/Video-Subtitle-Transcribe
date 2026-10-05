@@ -294,9 +294,9 @@ class MainWindow(QMainWindow):
 
         def job(say):
             say("ffmpeg 提取音频…")
-            mp3 = audio.extract_mp3(self.video, self.st.ffmpeg_dir)
+            media = audio.extract_audio(self.video, self.st.ffmpeg_dir)
             say("ASR 转写中(命中缓存则立即返回)…")
-            words, _ = asr.transcribe(mp3, self.st, load_keys()["asr_api_key"], terms)
+            words, _ = asr.transcribe(media, self.st, load_keys()["asr_api_key"], terms, say)
             return words
 
         def done(words):

@@ -21,6 +21,9 @@ class Settings:
     asr_extra: dict = field(default_factory=lambda: {"provider": {"options": {"azure": {
         "enhancedMode": {"modelOptions": {"transcribeStyle": "clean"}}}}}})
     diarize: bool = True
+    # Long audio is sent in overlapping chunks (the API rejects request bodies over 50 MiB, base64 included).
+    asr_chunk_seconds: int = 1800
+    asr_overlap_seconds: int = 30
     llm_base_url: str = "https://api.deepseek.com"
     llm_model: str = "deepseek-flash"
     source_lang: str = ""  # empty = auto-detect
