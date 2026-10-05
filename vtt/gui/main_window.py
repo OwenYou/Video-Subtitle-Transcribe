@@ -85,6 +85,9 @@ class MainWindow(QMainWindow):
         # layers ("words"/"breaks"/"tr") the user touched since the program last generated them; a false
         # positive (edited, then reverted) only costs one extra confirmation, so no diffing is done
         self._dirty: set[str] = set()
+        self._tr_stale = False
+        self._autosave_timer = QTimer(self, singleShot=True, interval=800)  # debounce: project file is ~2MB
+        self._autosave_timer.timeout.connect(self._autosave_now)
         self._build_menu()
 
         root = QWidget()
@@ -162,9 +165,6 @@ class MainWindow(QMainWindow):
         tabs.addTab(self.tr_table, "译文")
 
         self.statusBar().showMessage("就绪")
-        self._tr_stale = False
-        self._autosave_timer = QTimer(self, singleShot=True, interval=800)  # debounce: project file is ~2MB
-        self._autosave_timer.timeout.connect(self._autosave_now)
 
     # ---------- infra ----------
     def _llm(self) -> LLM:
