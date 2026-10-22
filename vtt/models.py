@@ -39,7 +39,7 @@ def speaker_text(words: list[Word]) -> str:
             turns.append([w])
     if len(turns) == 1:
         return join_words(turns[0])
-    return " ".join("-" + join_words(t) for t in turns)
+    return " ".join("- " + join_words(t) for t in turns)
 
 
 def delete_word(words: list[Word], breaks: list[int], i: int) -> tuple[list[Word], list[int]]:
