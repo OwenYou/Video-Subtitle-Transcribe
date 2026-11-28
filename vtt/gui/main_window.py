@@ -7,7 +7,7 @@ from PySide6.QtGui import QCursor
 from PySide6.QtWidgets import (QFileDialog, QHBoxLayout, QLabel, QMainWindow, QMessageBox, QPushButton,
                                QLineEdit, QScrollArea, QStyledItemDelegate, QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget)
 
-from .. import asr, audio, cache, export, glossary, segment, translate
+from .. import asr, audio, cache, export, glossary, log, segment, translate
 from ..project import SUFFIX, Project
 from ..config import Settings, load_keys
 from ..llm import LLM
@@ -67,6 +67,7 @@ class Worker(QThread):
         try:
             self.done.emit(self.fn(self.status.emit))
         except Exception as e:  # surfaced in the UI
+            log.get("worker").exception("后台任务失败")
             self.failed.emit(f"{type(e).__name__}: {e}")
 
 
